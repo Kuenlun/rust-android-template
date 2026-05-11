@@ -1,0 +1,21 @@
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.webp binary
+*.so binary
+*.jar binary
+*.aar binary
+*.apk binary
+*.aab binary
+*.keystore binary
+*.jks binary
+
+# Generated lockfiles stay LF
+Cargo.lock text eol=lf
+gradle.lockfile text eol=lf
+
+# Windows shell scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf

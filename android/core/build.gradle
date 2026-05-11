@@ -1,0 +1,196 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+import javax.inject.Inject
+
+plugins {
+    alias(libs.plugins.androidLibrary)
+    alias(libs.plugins.ktfmt)
+}
+
+android {
+    namespace = 'com.kuenlun.renameme.core'
+    compileSdk = 36
+    ndkVersion = libs.versions.ndk.get()
+
+    defaultConfig {
+        minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    // JNA's Android AAR ships the native shim that uniffi-generated Kotlin
+    // bindings call into. Must be declared as `@aar`, otherwise Gradle
+    // resolves the desktop JAR which lacks the JNI loader.
+    implementation(libs.jna) {
+        artifact {
+            type = 'aar'
+        }
+    }
+
+    testImplementation libs.junit
+    androidTestImplementation libs.androidx.test.junit
+    androidTestImplementation libs.androidx.test.espresso
+}
+
+//
+// Cargo + UniFFI integration.
+//
+// We invoke `cargo ndk` directly (no third-party Gradle plugin) so the build
+// works on AGP 9 without depending on plugins that haven't shipped an AGP 9
+// compatible release. The pipeline per Android variant is:
+//
+//   1. buildCargoNdk{Variant}       -> cross-compiles all four ABIs and drops
+//                                      the .so files under src/main/jniLibs
+//   2. generate{Variant}UniFFIBindings -> reads one of the .so files and emits
+//                                      Kotlin bindings into the generated
+//                                      source directory for that variant
+//   3. The generated sources are wired into the variant via the AGP 9
+//      `addGeneratedSourceDirectory` Variant API.
+//
+
+def UNIFFI_BUILD_ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']
+// Order matches preference: arm64 first (most devices), then x86_64 (typical
+// emulators), then 32-bit fallbacks.
+def UNIFFI_ABI_PREFERENCE = ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86']
+def RUST_DIR = rootProject.layout.projectDirectory.dir('../rust').asFile
+def UNIFFI_LIB_NAME = 'librenameme.so'
+
+abstract class CargoBuildTask extends DefaultTask {
+    @Inject abstract ExecOperations getExecOps()
+
+    @Input abstract ListProperty<String> getCommandLine()
+    @Input abstract Property<String> getWorkingDirectory()
+    @Input @Optional abstract Property<String> getAndroidNdkHome()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void run() {
+        // Pre-evaluate task properties OUTSIDE the exec closure so Groovy
+        // doesn't resolve `getCommandLine()` to ExecSpec.getCommandLine().
+        List<String> cmd = getCommandLine().get()
+        File workDir = new File(getWorkingDirectory().get())
+        String ndkHome = getAndroidNdkHome().getOrNull()
+        getExecOps().exec { spec ->
+            spec.commandLine = cmd
+            spec.workingDir = workDir
+            if (ndkHome != null) {
+                spec.environment 'ANDROID_NDK_HOME', ndkHome
+            }
+        }
+    }
+}
+
+abstract class UniFFIBindgenTask extends DefaultTask {
+    @Inject abstract ExecOperations getExecOps()
+
+    @Input abstract ListProperty<String> getAbiPreference()
+    @Input abstract Property<String> getJniLibsDir()
+    @Input abstract Property<String> getLibName()
+    @Input abstract Property<String> getWorkingDirectory()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void run() {
+        List<String> preference = getAbiPreference().get()
+        String jniDir = getJniLibsDir().get()
+        String libName = getLibName().get()
+        File workDir = new File(getWorkingDirectory().get())
+        File out = getOutputDir().get().asFile
+
+        File libFile = preference
+            .collect { String abi -> new File(new File(jniDir), "${abi}/${libName}") }
+            .find { it.exists() }
+        if (libFile == null) {
+            throw new GradleException(
+                "${libName} not found under ${jniDir}. " +
+                "cargo-ndk should have built at least one ABI first.")
+        }
+        out.deleteDir()
+        out.mkdirs()
+        getExecOps().exec { spec ->
+            // --no-format skips uniffi-bindgen's optional ktlint pass; we let
+            // ktfmt format hand-written sources and leave the generated
+            // bindings as-is to avoid an extra toolchain dependency.
+            spec.commandLine 'cargo', 'run', '-p', 'uniffi-bindgen', 'generate',
+                '--no-format',
+                '--library', libFile.absolutePath,
+                '--language', 'kotlin',
+                '--out-dir', out.absolutePath
+            spec.workingDir = workDir
+        }
+    }
+}
+
+androidComponents {
+    // AGP 9 exposes the resolved NDK path via sdkComponents instead of
+    // android.ndkDirectory. We fall back to env/local.properties so the build
+    // works even when sdkComponents.ndkDirectory is unset.
+    def ndkDirProvider = sdkComponents.ndkDirectory.map { it.asFile.absolutePath }
+
+    onVariants(selector().all()) { variant ->
+        def variantName = variant.name
+        def variantCapitalized = variantName.replaceFirst('^.') { it.toUpperCase() }
+        def isRelease = variantName.toLowerCase().contains('release')
+        def jniLibsOutputDir = layout.buildDirectory.dir("generated/jniLibs/${variantName}")
+        def jniLibsOutputPath = jniLibsOutputDir.get().asFile.absolutePath
+
+        def cargoTask = tasks.register("buildCargoNdk${variantCapitalized}", CargoBuildTask) {
+            group = 'cargo-ndk'
+            description = "Cross-compiles the renameme crate for the ${variantName} variant."
+            workingDirectory.set(RUST_DIR.absolutePath)
+            outputDir.set(jniLibsOutputDir)
+            androidNdkHome.set(ndkDirProvider.orElse(providers.environmentVariable('ANDROID_NDK_HOME'))
+                .orElse(providers.environmentVariable('ANDROID_NDK_ROOT')))
+            def cmd = ['cargo', 'ndk']
+            UNIFFI_BUILD_ABIS.each { cmd += ['-t', it] }
+            cmd += ['-o', jniLibsOutputPath, '--', 'build', '-p', 'renameme']
+            if (isRelease) {
+                cmd += '--release'
+            }
+            commandLine.set(cmd)
+        }
+
+        def bindingsTask = tasks.register("generate${variantCapitalized}UniFFIBindings", UniFFIBindgenTask) {
+            group = 'uniffi'
+            description = "Generates UniFFI Kotlin bindings for the ${variantName} variant."
+            dependsOn cargoTask
+            workingDirectory.set(RUST_DIR.absolutePath)
+            jniLibsDir.set(jniLibsOutputPath)
+            libName.set(UNIFFI_LIB_NAME)
+            abiPreference.set(UNIFFI_ABI_PREFERENCE)
+            outputDir.set(layout.buildDirectory.dir("generated/source/uniffi/${variantName}/java"))
+        }
+
+        // Register the cargo-built .so files as generated jniLibs so AGP
+        // picks them up during merge + packaging and wires the implicit
+        // task dependency for us.
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoTask) { task ->
+            task.outputDir
+        }
+        variant.sources.java?.addGeneratedSourceDirectory(bindingsTask) { task ->
+            task.outputDir
+        }
+    }
+}

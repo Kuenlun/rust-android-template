@@ -1,0 +1,8 @@
+{
+  "files.eol": "\n",
+  "rust-analyzer.rustc.source": "discover",
+  "rust-analyzer.linkedProjects": ["rust/Cargo.toml"],
+  "rust-analyzer.cargo.extraEnv": {
+    "RUSTUP_TOOLCHAIN": "nightly"
+  }
+}

@@ -1,0 +1,5 @@
+<resources>
+    <!-- DayNight parent already adapts; this file exists so resource qualifiers
+         remain stable for downstream forks that want to override night styling. -->
+    <style name="Theme.Renameme" parent="Theme.Material3.DayNight.NoActionBar" />
+</resources>

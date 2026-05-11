@@ -1,0 +1,96 @@
+# ==============================================================================
+# Android  (https://github.com/github/gitignore/blob/main/Android.gitignore)
+# ==============================================================================
+
+# Gradle
+.gradle/
+build/
+
+# Local SDK / NDK paths and other machine-specific config
+local.properties
+
+# Logs
+*.log
+
+# Android Studio generated files and folders
+captures/
+.externalNativeBuild/
+.cxx/
+*.aab
+*.apk
+output-metadata.json
+
+# IntelliJ / Android Studio project metadata
+*.iml
+.idea/
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+
+# Keystores (never commit signing material)
+*.jks
+*.keystore
+
+# Google Services
+google-services.json
+
+# Profiling dumps
+*.hprof
+
+# Kotlin compiler caches (Kotlin 2.0+ writes binaries to <root>/.kotlin)
+.kotlin/
+
+# ==============================================================================
+# Rust  (https://github.com/github/gitignore/blob/main/Rust.gitignore)
+# ==============================================================================
+
+# Cargo build outputs
+target/
+
+# rustfmt backups
+**/*.rs.bk
+
+# MSVC debug info
+*.pdb
+
+# rustc internal compiler error dumps
+rustc-ice-*.txt
+
+# cargo-mutants outputs
+**/mutants.out*/
+
+# ==============================================================================
+# UniFFI / cargo-ndk
+# ==============================================================================
+
+# Cargo-NDK now writes the .so files under android/<module>/build/generated/
+# jniLibs/, which is already covered by the Gradle build/ ignore above. We
+# keep this entry so older forks that still write into src/main/jniLibs/
+# don't accidentally commit the cross-compiled artifacts.
+android/**/src/main/jniLibs/
+
+# ==============================================================================
+# Editors / OS
+# ==============================================================================
+
+# Share only the project-wide VS Code config; everyone's personal settings stay local.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# JetBrains Fleet
+.fleet/
+
+# macOS / Windows
+.DS_Store
+Thumbs.db
+
+# Vim swap files
+*.swp
+
+# ==============================================================================
+# Tooling local state
+# ==============================================================================
+
+# Claude Code per-project state (settings.local.json, transcripts, scheduled tasks)
+.claude/

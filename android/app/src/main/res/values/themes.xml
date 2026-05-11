@@ -1,0 +1,4 @@
+<resources>
+    <!-- Decorative shell only; Compose owns colors via MaterialTheme. -->
+    <style name="Theme.Renameme" parent="Theme.Material3.DayNight.NoActionBar" />
+</resources>
