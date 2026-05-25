@@ -11,11 +11,11 @@ ndk = "29.0.14206865"
 androidx-core-ktx = "1.18.0"
 androidx-lifecycle = "2.10.0"
 androidx-activity-compose = "1.13.0"
-compose-bom = "2026.05.00"
-compose-ui-test = "1.11.1"
+compose-bom = "2026.05.01"
+compose-ui-test = "1.11.2"
 
 # Material / JNA
-material = "1.13.0"
+material = "1.14.0"
 jna = "5.18.1"
 
 # Testing
